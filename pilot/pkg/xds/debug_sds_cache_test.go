@@ -15,6 +15,7 @@
 package xds_test
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -108,8 +109,18 @@ func TestConfigDumpDoesNotPolluteSDSCache(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("config dump returned %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "dump-cache-test") {
+	dumpBody := rec.Body.String()
+	if !strings.Contains(dumpBody, "dump-cache-test") {
 		t.Fatal("config dump did not include the subscribed secret; redaction path not exercised")
+	}
+	// The dump output itself must be redacted: a "fix" that simply stops
+	// redacting would leak the private key and must not pass this test.
+	// bytes fields are base64-encoded in the JSON dump.
+	if !strings.Contains(dumpBody, base64.StdEncoding.EncodeToString([]byte("[redacted]"))) {
+		t.Fatal("config dump does not contain the redaction marker; redaction contract broken")
+	}
+	if strings.Contains(dumpBody, base64.StdEncoding.EncodeToString([]byte(originalKey))) {
+		t.Fatal("config dump leaked the original private key")
 	}
 
 	// A restarted gateway resubscribes to SDS and must still receive the
