@@ -357,6 +357,7 @@ func shouldRespondDelta(con *Connection, request *discovery.DeltaDiscoveryReques
 	// We do not have to respond in that case. In this case request's version info
 	// will be different from the version sent. But it is fragile to rely on that.
 	if request.ErrorDetail != nil {
+		con.invalidateGatewayRouteDigests(request.TypeUrl)
 		errCode := codes.Code(request.ErrorDetail.Code)
 		deltaLog.Warnf("ADS:%s: ACK ERROR %s %s:%s", stype, con.ID(), errCode.String(), request.ErrorDetail.GetMessage())
 		xds.IncrementXDSRejects(request.TypeUrl, con.proxy.ID, errCode.String())
@@ -432,6 +433,7 @@ func shouldRespondDelta(con *Connection, request *discovery.DeltaDiscoveryReques
 		wr.AlwaysRespond = false
 		return wr
 	})
+	con.forgetUnsubscribedGatewayRoutes(request)
 
 	// It is invalid in the below two cases:
 	// 1. no subscribed resources change from spontaneous delta request.
@@ -542,6 +544,19 @@ func (s *DiscoveryServer) pushDeltaXds(con *Connection, w *model.WatchedResource
 	if neverRemoveDelta(w.TypeUrl) {
 		resp.RemovedResources = nil
 	}
+
+	// Filter after using the full result to compute watched names and deletions.
+	var routeDigestUpdate gatewayRouteDigestUpdate
+	if !usedDelta {
+		routeDigestUpdate = con.prepareGatewayRouteResponse(originalW, req, resp)
+		if len(resp.Resources) < len(res) {
+			if len(resp.Resources) == 0 && len(resp.RemovedResources) == 0 {
+				return nil
+			}
+			logdata.Incremental = true
+		}
+		res = resp.Resources
+	}
 	if len(resp.RemovedResources) > 0 {
 		deltaLog.Debugf("ADS:%v REMOVE for node:%s %v", v3.GetShortType(w.TypeUrl), con.ID(), resp.RemovedResources)
 	}
@@ -572,6 +587,8 @@ func (s *DiscoveryServer) pushDeltaXds(con *Connection, w *model.WatchedResource
 		}
 		return err
 	}
+
+	con.rememberGatewayRouteResponse(resp, routeDigestUpdate)
 
 	switch {
 	case !req.Full:

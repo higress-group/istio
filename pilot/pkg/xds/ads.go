@@ -82,6 +82,10 @@ type Connection struct {
 
 	deltaReqChan chan *discovery.DeltaDiscoveryRequest
 
+	// Track sent gateway routes per stream and resource type. The delta
+	// request/push loop owns this state, and only an ACK makes it usable.
+	deltaRouteDigests map[string]routeResourceDigests
+
 	s   *DiscoveryServer
 	ids []string
 }
