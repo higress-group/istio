@@ -419,7 +419,7 @@ func getWatchedResources(tpe string, tt ConfigInput, s *xds.FakeDiscoveryServer,
 		}
 		return &model.WatchedResource{ResourceNames: watchedResources}
 	case v3.RouteType:
-		l := s.ConfigGen.BuildListeners(proxy, s.PushContext())
+		l, _ := s.ConfigGen.BuildListeners(proxy, &model.PushRequest{Push: s.PushContext()})
 		routeNames := xdstest.ExtractRoutesFromListeners(l)
 		return &model.WatchedResource{ResourceNames: sets.New(routeNames...)}
 	case v3.AddressType:

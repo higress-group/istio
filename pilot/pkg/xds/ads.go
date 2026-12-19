@@ -46,7 +46,8 @@ var (
 	log = xds.Log
 
 	// Tracks connections, increment on each new connection.
-	connectionNumber = int64(0)
+	connectionNumber   = int64(0)
+	listenerCacheScope atomic.Uint64
 )
 
 // Used only when running in KNative, to handle the load balancing behavior.
@@ -402,6 +403,10 @@ func (s *DiscoveryServer) computeProxyState(proxy *model.Proxy, request *model.P
 	if recomputeLabels {
 		proxy.SetWorkloadLabels(s.Env)
 		setTopologyLabels(proxy)
+		if features.EnableLDSCaching && proxy.Type == model.Router {
+			// The same node ID can reconnect with different metadata or change policy selectors.
+			proxy.ListenerCacheScope = listenerCacheScope.Add(1)
+		}
 	}
 	// Precompute the sidecar scope and merged gateways associated with this proxy.
 	// Saves compute cycles in networking code. Though this might be redundant sometimes, we still

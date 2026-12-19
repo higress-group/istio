@@ -401,7 +401,11 @@ type Proxy struct {
 	LastPushTime time.Time
 
 	// Added by Higress
-	CachedListeners []*listener.Listener
+	// Scope partitions the shared LDS cache across connections and workload label changes.
+	ListenerCacheScope uint64
+	// The patched result is reusable only for exactly the same unpatched entries.
+	CachedListenerResources map[string]*discovery.Resource
+	CachedListeners         []*listener.Listener
 	// End added by Higress
 }
 

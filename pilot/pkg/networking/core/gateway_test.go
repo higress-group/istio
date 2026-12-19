@@ -3577,7 +3577,7 @@ func TestBuildGatewayListeners(t *testing.T) {
 				proxy.Metadata = &proxyGatewayMetadata
 			}
 
-			builder := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()))
+			builder, _, _ := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()), &pilot_model.PushRequest{Push: cg.PushContext()})
 			listeners := xdstest.ExtractListenerNames(builder.gatewayListeners)
 			sort.Strings(listeners)
 			sort.Strings(tt.expectedListeners)
@@ -4423,7 +4423,7 @@ func TestBuildGatewayListenersFilters(t *testing.T) {
 			proxy.Metadata = &metadata
 
 			lb := NewListenerBuilder(proxy, cg.PushContext())
-			builder := cg.ConfigGen.buildGatewayListeners(lb)
+			builder, _, _ := cg.ConfigGen.buildGatewayListeners(lb, &pilot_model.PushRequest{Push: cg.PushContext()})
 			listenertest.VerifyListeners(t, builder.gatewayListeners, listenertest.ListenersTest{
 				Listener: tt.expectedListener,
 			})
@@ -4593,7 +4593,7 @@ func TestGatewayFilterChainSNIOverlap(t *testing.T) {
 			proxy := cg.SetupProxy(&proxyGateway)
 			proxy.Metadata = &proxyGatewayMetadata
 
-			builder := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()))
+			builder, _, _ := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()), &pilot_model.PushRequest{Push: cg.PushContext()})
 			xdstest.ValidateListeners(t, builder.gatewayListeners)
 		})
 	}
@@ -4671,7 +4671,7 @@ func TestGatewayWasmEnvoyFilterMixedOrdering(t *testing.T) {
 	metadata := proxyGatewayMetadata
 	proxy.Metadata = &metadata
 
-	builder := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()))
+	builder, _, _ := cg.ConfigGen.buildGatewayListeners(NewListenerBuilder(proxy, cg.PushContext()), &pilot_model.PushRequest{Push: cg.PushContext()})
 
 	listenertest.VerifyListeners(t, builder.gatewayListeners, listenertest.ListenersTest{
 		Listener: listenertest.ListenerTest{
@@ -4808,7 +4808,7 @@ func TestListenerTransportSocketConnectTimeoutForGateway(t *testing.T) {
 			proxy.Metadata = &metadata
 
 			lb := NewListenerBuilder(proxy, cg.PushContext())
-			builder := cg.ConfigGen.buildGatewayListeners(lb)
+			builder, _, _ := cg.ConfigGen.buildGatewayListeners(lb, &pilot_model.PushRequest{Push: cg.PushContext()})
 			fc := builder.gatewayListeners[0].FilterChains[0]
 			if fc.TransportSocketConnectTimeout == nil || fc.TransportSocketConnectTimeout.Seconds != tt.expectedTimeout {
 				t.Errorf("expected transport socket connect timeout to be %v on gateway listern's filter chain %v, got %v",

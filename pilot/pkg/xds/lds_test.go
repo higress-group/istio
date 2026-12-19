@@ -23,12 +23,18 @@ import (
 	discovery "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 
 	meshconfig "istio.io/api/mesh/v1alpha1"
+	"istio.io/istio/pilot/pkg/features"
 	"istio.io/istio/pilot/pkg/model"
+	coregen "istio.io/istio/pilot/pkg/networking/core"
 	v3 "istio.io/istio/pilot/pkg/xds/v3"
 	"istio.io/istio/pilot/test/xds"
 	"istio.io/istio/pilot/test/xdstest"
+	"istio.io/istio/pkg/config"
 	"istio.io/istio/pkg/config/labels"
 	"istio.io/istio/pkg/config/mesh"
+	"istio.io/istio/pkg/config/schema/kind"
+	"istio.io/istio/pkg/test"
+	"istio.io/istio/pkg/util/sets"
 	"istio.io/istio/pkg/wellknown"
 	"istio.io/istio/tests/util"
 )
@@ -181,6 +187,57 @@ func TestLDSWithIngressGateway(t *testing.T) {
 		if len(l.FilterChains) != 3 {
 			t.Fatalf("Expected 3 filter chains, got %d\n", len(l.FilterChains))
 		}
+	}
+}
+
+func TestGatewayLDSCacheADS(t *testing.T) {
+	test.SetForTest(t, &features.EnableXDSCaching, true)
+	test.SetForTest(t, &features.EnableLDSCaching, true)
+	test.SetForTest(t, &features.EnableUnsafeAssertions, false)
+	s := xds.NewFakeDiscoveryServer(t, xds.FakeOptions{ConfigString: `
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: http
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts: ["*"]
+`})
+	ads := s.ConnectADS().WithType(v3.ListenerType).WithID(gatewayID(gatewayIP)).
+		WithMetadata(model.NodeMetadata{Labels: map[string]string{"istio": "ingressgateway"}})
+	ads.RequestResponseAck(t, nil)
+	cache := s.Discovery.Cache
+	key := &coregen.ListenerCache{
+		ListenerName: "0.0.0.0_80",
+		Scope:        s.Discovery.AllClients()[0].Proxy().ListenerCacheScope,
+		Gateways:     []*config.Config{{Meta: config.Meta{Name: "http", Namespace: "istio-system"}}},
+	}
+	push := func(k kind.Kind) {
+		t.Helper()
+		s.Discovery.Push(&model.PushRequest{Full: true, ConfigsUpdated: sets.New(model.ConfigKey{
+			Kind: k, Name: "http", Namespace: "istio-system",
+		})})
+		ads.ExpectResponse(t)
+	}
+	push(kind.VirtualService)
+	first := cache.Get(key)
+	if first == nil {
+		t.Fatalf("no cached HTTP listener after full push, keys %v", cache.Keys(model.LDSType))
+	}
+	push(kind.VirtualService)
+	if cache.Get(key) != first {
+		t.Fatal("expected a route-only push to reuse the listener")
+	}
+	push(kind.Gateway)
+	if current := cache.Get(key); current == nil || current == first {
+		t.Fatal("expected a gateway push to rebuild the listener")
 	}
 }
 

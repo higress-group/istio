@@ -15,6 +15,7 @@
 package core
 
 import (
+	"encoding/binary"
 	"strings"
 
 	"istio.io/istio/pilot/pkg/model"
@@ -27,6 +28,7 @@ import (
 // Implements XdsCacheEntry interface.
 type ListenerCache struct {
 	ListenerName    string
+	Scope           uint64
 	Gateways        []*config.Config
 	EnvoyFilterKeys []string
 	WasmPlugins     []*config.Config
@@ -40,6 +42,7 @@ func (l *ListenerCache) Key() any {
 	// nolint: gosec
 	// Not security sensitive code
 	h := hash.New()
+	h.Write(binary.LittleEndian.AppendUint64(nil, l.Scope))
 	h.Write([]byte(l.ListenerName))
 	h.Write(Separator)
 

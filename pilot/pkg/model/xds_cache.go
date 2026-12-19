@@ -206,8 +206,21 @@ func (x XdsCacheImpl) Clear(s sets.Set[ConfigKey]) {
 	if hasSecret {
 		x.sds.Clear(s)
 	}
-	if hasGateway || hasEnvoyFilter || hasWasmPlugin {
-		x.lds.Clear(s)
+	if features.EnableLDSCaching {
+		// VirtualService rules are delivered through RDS for HTTP gateways.
+		// Other inputs, such as authorization policies, may change selection
+		// without appearing in a listener's existing dependencies.
+		for cfg := range s {
+			switch cfg.Kind {
+			case kind.VirtualService, kind.Gateway, kind.EnvoyFilter, kind.WasmPlugin:
+			default:
+				x.lds.ClearAll()
+				return
+			}
+		}
+		if hasGateway || hasEnvoyFilter || hasWasmPlugin {
+			x.lds.Clear(s)
+		}
 	}
 }
 
