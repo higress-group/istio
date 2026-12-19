@@ -134,6 +134,7 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 	errs := istiomultierror.New()
 	// Mutable objects keyed by listener name so that we can build listeners at the end.
 	mutableopts := make(map[string]mutableListenerOpts)
+	cacheable := configgen.Cache != nil && builder.canCacheGatewayListeners()
 	proxyConfig := builder.node.Metadata.ProxyConfigOrDefault(builder.push.Mesh.DefaultConfig)
 	// listener port -> host/bind
 	tlsHostsByPort := map[uint32]map[string]string{}
@@ -198,6 +199,20 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 			if serversForPort == nil {
 				continue
 			}
+			// A cached listener includes all server ports sharing this name.
+			if cacheable {
+				ml, found := mutableopts[lname]
+				if !found {
+					key := &ListenerCache{ListenerName: lname, Scope: builder.node.ListenerCacheScope}
+					if cached := key.lookup(configgen.Cache); cached != nil {
+						ml.mutable = &MutableGatewayListener{Listener: cached}
+						mutableopts[lname] = ml
+					}
+				}
+				if ml.mutable != nil && ml.mutable.Listener != nil {
+					continue
+				}
+			}
 			// add by ingress
 			cfgCache := getAllGatewayConfigCache(builder)
 
@@ -220,7 +235,11 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 		}
 	}
 	listeners := make([]*listener.Listener, 0)
-	for _, ml := range mutableopts {
+	for name, ml := range mutableopts {
+		if ml.mutable.Listener != nil {
+			listeners = append(listeners, ml.mutable.Listener)
+			continue
+		}
 		ml.mutable.Listener = buildGatewayListener(*ml.opts, ml.transport)
 		log.Debugf("buildGatewayListeners: marshaling listener %q with %d filter chains",
 			ml.mutable.Listener.GetName(), len(ml.mutable.Listener.GetFilterChains()))
@@ -229,6 +248,12 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 		if err := ml.mutable.build(builder, *ml.opts); err != nil {
 			errs = multierror.Append(errs, fmt.Errorf("gateway omitting listener %q due to: %v", ml.mutable.Listener.Name, err.Error()))
 			continue
+		}
+		if cacheable {
+			key := &ListenerCache{ListenerName: name, Scope: builder.node.ListenerCacheScope}
+			configgen.Cache.Add(key, &model.PushRequest{Start: builder.node.LastPushTime}, &discovery.Resource{
+				Name: name, Resource: protoconv.MessageToAny(ml.mutable.Listener),
+			})
 		}
 		listeners = append(listeners, ml.mutable.Listener)
 	}

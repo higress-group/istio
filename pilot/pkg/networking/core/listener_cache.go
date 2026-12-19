@@ -15,21 +15,21 @@
 package core
 
 import (
-	"strings"
+	"encoding/binary"
 
+	listener "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
+
+	"istio.io/istio/pilot/pkg/features"
 	"istio.io/istio/pilot/pkg/model"
-	"istio.io/istio/pkg/config"
-	"istio.io/istio/pkg/config/schema/kind"
+	"istio.io/istio/pkg/config/gateway"
+	"istio.io/istio/pkg/config/protocol"
 	"istio.io/istio/pkg/util/hash"
 )
 
-// ListenerCache includes the variables that can influence a Listener Configuration.
-// Implements XdsCacheEntry interface.
+// ListenerCache identifies a gateway listener before EnvoyFilter patches.
 type ListenerCache struct {
-	ListenerName    string
-	Gateways        []*config.Config
-	EnvoyFilterKeys []string
-	WasmPlugins     []*config.Config
+	ListenerName string
+	Scope        uint64
 }
 
 func (l *ListenerCache) Type() string {
@@ -37,54 +37,50 @@ func (l *ListenerCache) Type() string {
 }
 
 func (l *ListenerCache) Key() any {
-	// nolint: gosec
-	// Not security sensitive code
 	h := hash.New()
-	h.Write([]byte(l.ListenerName))
-	h.Write(Separator)
-
-	for _, gw := range l.Gateways {
-		h.Write([]byte(gw.Name))
-		h.Write(Slash)
-		h.Write([]byte(gw.Namespace))
-		h.Write(Separator)
-	}
-	h.Write(Separator)
-
-	for _, efk := range l.EnvoyFilterKeys {
-		h.Write([]byte(efk))
-		h.Write(Separator)
-	}
-	h.Write(Separator)
-
-	for _, plugin := range l.WasmPlugins {
-		h.Write([]byte(plugin.Name))
-		h.Write(Slash)
-		h.Write([]byte(plugin.Namespace))
-		h.Write(Separator)
-	}
-	h.Write(Separator)
-
+	h.Write(binary.LittleEndian.AppendUint64(nil, l.Scope))
+	h.WriteString(l.ListenerName)
 	return h.Sum64()
 }
 
+// XdsCacheImpl.Clear invalidates the entire LDS cache on non-route changes.
 func (l *ListenerCache) DependentConfigs() []model.ConfigHash {
-	configs := make([]model.ConfigHash, 0)
-	for _, gw := range l.Gateways {
-		configs = append(configs, model.ConfigKey{Kind: kind.Gateway, Name: gw.Name, Namespace: gw.Namespace}.HashCode())
-	}
-
-	for _, efKey := range l.EnvoyFilterKeys {
-		items := strings.Split(efKey, "/")
-		configs = append(configs, model.ConfigKey{Kind: kind.EnvoyFilter, Name: items[1], Namespace: items[0]}.HashCode())
-	}
-
-	for _, plugin := range l.WasmPlugins {
-		configs = append(configs, model.ConfigKey{Kind: kind.WasmPlugin, Name: plugin.Name, Namespace: plugin.Namespace}.HashCode())
-	}
-	return configs
+	return nil
 }
 
 func (l *ListenerCache) Cacheable() bool {
+	return l.Scope != 0
+}
+
+// Decode a fresh copy because EnvoyFilter patches can mutate the listener.
+func (l *ListenerCache) lookup(cache model.XdsCache) *listener.Listener {
+	res := cache.Get(l)
+	if res == nil || res.Resource == nil {
+		return nil
+	}
+	out := &listener.Listener{}
+	if err := res.Resource.UnmarshalTo(out); err != nil {
+		return nil
+	}
+	return out
+}
+
+// TCP and passthrough filter chains embed VirtualService routes. Bypass the
+// entire gateway if any such chain can contribute to a shared listener.
+func (lb *ListenerBuilder) canCacheGatewayListeners() bool {
+	if !features.EnableLDSCaching || !features.EnableXDSCaching || features.EnableUnsafeAssertions ||
+		lb.node.ListenerCacheScope == 0 || lb.node.LastPushContext != lb.push || lb.node.LastPushTime.IsZero() {
+		return false
+	}
+	for port, servers := range lb.node.MergedGateway.MergedServers {
+		if protocol.Parse(port.Protocol).IsHTTP() {
+			continue
+		}
+		for _, server := range servers.Servers {
+			if !gateway.IsHTTPSServerWithTLSTermination(server) {
+				return false
+			}
+		}
+	}
 	return true
 }

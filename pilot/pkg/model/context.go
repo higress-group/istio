@@ -17,7 +17,6 @@ package model
 import (
 	"encoding/json"
 	"fmt"
-	listener "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	"net"
 	"regexp"
 	"sort"
@@ -400,9 +399,9 @@ type Proxy struct {
 	// key is stale or not.
 	LastPushTime time.Time
 
-	// Added by Higress
-	CachedListeners []*listener.Listener
-	// End added by Higress
+	// ListenerCacheScope isolates listeners across xDS connections and workload label updates.
+	// Zero disables reuse for proxies outside the ADS push path.
+	ListenerCacheScope uint64
 }
 
 type WatchedResource = xds.WatchedResource
