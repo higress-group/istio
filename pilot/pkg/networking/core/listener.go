@@ -16,6 +16,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	hcm "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	envoyquicv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/quic/v3"
 	auth "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
+	discovery "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	extensions "istio.io/api/extensions/v1alpha1"
@@ -98,18 +100,36 @@ var (
 
 // BuildListeners produces a list of listeners and referenced clusters for all proxies
 func (configgen *ConfigGeneratorImpl) BuildListeners(node *model.Proxy,
-	push *model.PushContext,
-) []*listener.Listener {
+	req *model.PushRequest,
+) ([]*listener.Listener, model.XdsLogDetails) {
+	push := req.Push
 	builder := NewListenerBuilder(node, push)
+	var stats cacheStats
+	var resources map[string]*discovery.Resource
 	switch node.Type {
 	case model.SidecarProxy:
 		builder = configgen.buildSidecarListeners(builder)
 	case model.Waypoint:
 		builder = configgen.buildWaypointListeners(builder)
 	case model.Router:
-		builder = configgen.buildGatewayListeners(builder)
+		builder, stats, resources = configgen.buildGatewayListeners(builder, req)
 	}
 
+	logs := model.DefaultXdsLogDetails
+	if !stats.empty() {
+		logs.AdditionalInfo = fmt.Sprintf("cached:%v/%v", stats.hits, stats.hits+stats.miss)
+	}
+	// All remaining listeners may hit after a deletion. Compare the actual
+	// immutable cache entries before skipping EnvoyFilter patches.
+	if stats.hits > 0 && stats.miss == 0 {
+		node.RLock()
+		if maps.Equal(node.CachedListenerResources, resources) {
+			cached := node.CachedListeners
+			node.RUnlock()
+			return cached, logs
+		}
+		node.RUnlock()
+	}
 	builder.patchListeners()
 	l := builder.getListeners()
 	if features.EnableHBONESend && !builder.node.IsWaypointProxy() {
@@ -120,7 +140,13 @@ func (configgen *ConfigGeneratorImpl) BuildListeners(node *model.Proxy,
 		l = append(l, buildConnectOriginateListener(push, node, class))
 	}
 
-	return l
+	if resources != nil {
+		node.Lock()
+		node.CachedListenerResources = resources
+		node.CachedListeners = l
+		node.Unlock()
+	}
+	return l, logs
 }
 
 func BuildListenerTLSContext(serverTLSSettings *networking.ServerTLSSettings,

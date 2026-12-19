@@ -29,6 +29,7 @@ import (
 	v3 "istio.io/istio/pilot/pkg/xds/v3"
 	"istio.io/istio/pilot/test/xds"
 	"istio.io/istio/pilot/test/xdstest"
+	"istio.io/istio/pkg/config"
 	"istio.io/istio/pkg/config/labels"
 	"istio.io/istio/pkg/config/mesh"
 	"istio.io/istio/pkg/config/schema/kind"
@@ -216,6 +217,7 @@ spec:
 	key := &coregen.ListenerCache{
 		ListenerName: "0.0.0.0_80",
 		Scope:        s.Discovery.AllClients()[0].Proxy().ListenerCacheScope,
+		Gateways:     []*config.Config{{Meta: config.Meta{Name: "http", Namespace: "istio-system"}}},
 	}
 	push := func(k kind.Kind) {
 		t.Helper()

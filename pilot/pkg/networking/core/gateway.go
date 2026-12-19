@@ -121,10 +121,15 @@ func (ml *MutableGatewayListener) build(builder *ListenerBuilder, opts gatewayLi
 }
 
 // Modified by Higress
-func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBuilder) *ListenerBuilder {
+func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBuilder,
+	req *model.PushRequest,
+) (*ListenerBuilder, cacheStats, map[string]*discovery.Resource) {
+	var stats cacheStats
+	var resources map[string]*discovery.Resource
+	listeners := make([]*listener.Listener, 0)
 	if builder.node.MergedGateway == nil {
 		log.Debugf("buildGatewayListeners: no gateways for router %v", builder.node.ID)
-		return builder
+		return builder, stats, resources
 	}
 
 	mergedGateway := builder.node.MergedGateway
@@ -134,10 +139,32 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 	errs := istiomultierror.New()
 	// Mutable objects keyed by listener name so that we can build listeners at the end.
 	mutableopts := make(map[string]mutableListenerOpts)
-	cacheable := configgen.Cache != nil && builder.canCacheGatewayListeners()
 	proxyConfig := builder.node.Metadata.ProxyConfigOrDefault(builder.push.Mesh.DefaultConfig)
 	// listener port -> host/bind
 	tlsHostsByPort := map[uint32]map[string]string{}
+	var efKeys []string
+	var listenerWasmPlugins []*config.Config
+	var cacheKeys map[string]*ListenerCache
+	if configgen.Cache != nil && builder.canCacheGatewayListeners() {
+		resources = make(map[string]*discovery.Resource)
+		cacheKeys = make(map[string]*ListenerCache)
+		efKeys = req.Push.EnvoyFilters(builder.node).Keys()
+		for _, plugins := range req.Push.WasmPlugins(builder.node) {
+			for _, plugin := range plugins {
+				listenerWasmPlugins = append(listenerWasmPlugins, &config.Config{
+					Meta: config.Meta{GroupVersionKind: gvk.WasmPlugin, Name: plugin.Name, Namespace: plugin.Namespace},
+				})
+			}
+		}
+		// WasmPlugins returns a map keyed by phase. Keep the cache key deterministic.
+		sort.Slice(listenerWasmPlugins, func(i, j int) bool {
+			a, b := listenerWasmPlugins[i], listenerWasmPlugins[j]
+			if a.Namespace != b.Namespace {
+				return a.Namespace < b.Namespace
+			}
+			return a.Name < b.Name
+		})
+	}
 	for _, port := range mergedGateway.ServerPorts {
 		// Skip ports we cannot bind to. Note that mergeGateways will already translate Service port to
 		// targetPort, which handles the common case of exposing ports like 80 and 443 but listening on
@@ -199,23 +226,35 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 			if serversForPort == nil {
 				continue
 			}
-			// A cached listener includes all server ports sharing this name.
-			if cacheable {
-				ml, found := mutableopts[lname]
-				if !found {
-					key := &ListenerCache{ListenerName: lname, Scope: builder.node.ListenerCacheScope}
-					if cached := key.lookup(configgen.Cache); cached != nil {
-						ml.mutable = &MutableGatewayListener{Listener: cached}
-						mutableopts[lname] = ml
+			if cacheKeys != nil {
+				var gateways []*config.Config
+				for _, server := range serversForPort.Servers {
+					namespace, name, _ := strings.Cut(mergedGateway.GatewayNameForServer[server], "/")
+					gateways = append(gateways, &config.Config{
+						Meta: config.Meta{GroupVersionKind: gvk.Gateway, Name: name, Namespace: namespace},
+					})
+				}
+				key := &ListenerCache{
+					ListenerName:    lname,
+					Scope:           builder.node.ListenerCacheScope,
+					Gateways:        gateways,
+					EnvoyFilterKeys: efKeys,
+					WasmPlugins:     listenerWasmPlugins,
+				}
+				if cached := configgen.Cache.Get(key); cached != nil {
+					if l, err := protoconv.UnmarshalAny[listener.Listener](cached.Resource); err == nil {
+						listeners = append(listeners, l)
+						resources[lname] = cached
+						stats.hits++
+						continue
 					}
 				}
-				if ml.mutable != nil && ml.mutable.Listener != nil {
-					continue
-				}
+				cacheKeys[lname] = key
+				stats.miss++
 			}
+
 			// add by ingress
 			cfgCache := getAllGatewayConfigCache(builder)
-
 			switch transport {
 			case istionetworking.TransportProtocolTCP:
 				configgen.buildGatewayTCPBasedFilterChains(builder, p, port, opts, serversForPort, proxyConfig, mergedGateway, tlsHostsByPort, cfgCache)
@@ -234,12 +273,7 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 			}
 		}
 	}
-	listeners := make([]*listener.Listener, 0)
 	for name, ml := range mutableopts {
-		if ml.mutable.Listener != nil {
-			listeners = append(listeners, ml.mutable.Listener)
-			continue
-		}
 		ml.mutable.Listener = buildGatewayListener(*ml.opts, ml.transport)
 		log.Debugf("buildGatewayListeners: marshaling listener %q with %d filter chains",
 			ml.mutable.Listener.GetName(), len(ml.mutable.Listener.GetFilterChains()))
@@ -249,13 +283,15 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 			errs = multierror.Append(errs, fmt.Errorf("gateway omitting listener %q due to: %v", ml.mutable.Listener.Name, err.Error()))
 			continue
 		}
-		if cacheable {
-			key := &ListenerCache{ListenerName: name, Scope: builder.node.ListenerCacheScope}
-			configgen.Cache.Add(key, &model.PushRequest{Start: builder.node.LastPushTime}, &discovery.Resource{
-				Name: name, Resource: protoconv.MessageToAny(ml.mutable.Listener),
-			})
-		}
 		listeners = append(listeners, ml.mutable.Listener)
+		if key := cacheKeys[name]; key != nil {
+			resource := &discovery.Resource{
+				Name:     name,
+				Resource: protoconv.MessageToAny(ml.mutable.Listener),
+			}
+			configgen.Cache.Add(key, req, resource)
+			resources[name] = resource
+		}
 	}
 	// We'll try to return any listeners we successfully marshaled; if we have none, we'll emit the error we built up
 	err := errs.ErrorOrNil()
@@ -264,13 +300,38 @@ func (configgen *ConfigGeneratorImpl) buildGatewayListeners(builder *ListenerBui
 		log.Info(err.Error())
 	}
 
-	if len(mutableopts) == 0 {
+	if len(mutableopts) == 0 && len(listeners) == 0 {
 		log.Warnf("gateway has zero listeners for node %v", builder.node.ID)
-		return builder
+		return builder, stats, resources
 	}
 
 	builder.gatewayListeners = listeners
-	return builder
+	return builder, stats, resources
+}
+
+// Keep VirtualService-only updates cacheable for HTTP gateways. TCP and
+// passthrough chains embed routes, and a shared listener needs all its ports.
+func (lb *ListenerBuilder) canCacheGatewayListeners() bool {
+	if !features.EnableLDSCaching || !features.EnableXDSCaching || features.EnableUnsafeAssertions ||
+		lb.node.ListenerCacheScope == 0 {
+		return false
+	}
+	ports := sets.New[uint32]()
+	for port, servers := range lb.node.MergedGateway.MergedServers {
+		if ports.Contains(port.Number) {
+			return false
+		}
+		ports.Insert(port.Number)
+		if protocol.Parse(port.Protocol).IsHTTP() {
+			continue
+		}
+		for _, server := range servers.Servers {
+			if !gateway.IsHTTPSServerWithTLSTermination(server) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (configgen *ConfigGeneratorImpl) buildGatewayTCPBasedFilterChains(

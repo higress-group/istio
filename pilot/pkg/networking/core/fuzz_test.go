@@ -33,7 +33,7 @@ func FuzzBuildGatewayListeners(f *testing.F) {
 		cg := NewConfigGenTest(t, to)
 		lb.node = cg.SetupProxy(proxy)
 		lb.push = cg.PushContext()
-		cg.ConfigGen.buildGatewayListeners(lb)
+		cg.ConfigGen.buildGatewayListeners(lb, &model.PushRequest{Push: cg.PushContext()})
 	})
 }
 

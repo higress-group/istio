@@ -263,7 +263,8 @@ func (f *ConfigGenTest) SetupProxy(p *model.Proxy) *model.Proxy {
 }
 
 func (f *ConfigGenTest) Listeners(p *model.Proxy) []*listener.Listener {
-	return f.ConfigGen.BuildListeners(p, f.PushContext())
+	listeners, _ := f.ConfigGen.BuildListeners(p, &model.PushRequest{Push: f.PushContext(), Start: p.LastPushTime})
+	return listeners
 }
 
 func (f *ConfigGenTest) Clusters(p *model.Proxy) []*cluster.Cluster {

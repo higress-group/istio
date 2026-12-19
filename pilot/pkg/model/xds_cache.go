@@ -188,6 +188,7 @@ func (x XdsCacheImpl) Clear(s sets.Set[ConfigKey]) {
 	hasHTTPRoute := HasConfigsOfKind(s, kind.HTTPRoute)
 	hasSecret := HasConfigsOfKind(s, kind.Secret)
 	hasGateway := HasConfigsOfKind(s, kind.Gateway)
+	hasWasmPlugin := HasConfigsOfKind(s, kind.WasmPlugin)
 
 	if hasDestiantionRule || hasServiceEntry || hasEnvoyFilter {
 		x.cds.Clear(s)
@@ -206,13 +207,19 @@ func (x XdsCacheImpl) Clear(s sets.Set[ConfigKey]) {
 		x.sds.Clear(s)
 	}
 	if features.EnableLDSCaching {
-		// HTTP gateway listeners use RDS for VirtualService rules. Any other change
-		// may affect a listener, including a newly selected policy or plugin.
+		// VirtualService rules are delivered through RDS for HTTP gateways.
+		// Other inputs, such as authorization policies, may change selection
+		// without appearing in a listener's existing dependencies.
 		for cfg := range s {
-			if cfg.Kind != kind.VirtualService {
+			switch cfg.Kind {
+			case kind.VirtualService, kind.Gateway, kind.EnvoyFilter, kind.WasmPlugin:
+			default:
 				x.lds.ClearAll()
-				break
+				return
 			}
+		}
+		if hasGateway || hasEnvoyFilter || hasWasmPlugin {
+			x.lds.Clear(s)
 		}
 	}
 }
