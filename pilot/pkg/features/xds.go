@@ -72,11 +72,6 @@ var (
 	EnableRDSCaching = env.Register("PILOT_ENABLE_RDS_CACHE", true,
 		"If true, Pilot will cache RDS responses. Note: this depends on PILOT_ENABLE_XDS_CACHE.").Get()
 
-	// EnableLDSCaching determines if LDS caching is enabled. This is explicitly split out of ENABLE_XDS_CACHE,
-	// so that in case there are issues with the LDS cache we can just disable the LDS cache.
-	EnableLDSCaching = env.Register("PILOT_ENABLE_LDS_CACHE", false,
-		"If true, Pilot will cache LDS responses. Note: this depends on PILOT_ENABLE_XDS_CACHE.").Get()
-
 	EnableXDSCacheMetrics = env.Register("PILOT_XDS_CACHE_STATS", false,
 		"If true, Pilot will collect metrics for XDS cache efficiency.").Get()
 

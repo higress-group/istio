@@ -24,11 +24,9 @@ import (
 	"istio.io/istio/pkg/util/sets"
 )
 
-// Modified by Higress (add lds cache)
 type XdsCacheImpl struct {
 	cds typedXdsCache[uint64]
 	eds typedXdsCache[uint64]
-	lds typedXdsCache[uint64]
 	rds typedXdsCache[uint64]
 	sds typedXdsCache[string]
 }
@@ -73,7 +71,6 @@ type XdsCacheEntry interface {
 const (
 	CDSType = "cds"
 	EDSType = "eds"
-	LDSType = "lds"
 	RDSType = "rds"
 	SDSType = "sds"
 )
@@ -87,12 +84,6 @@ func NewXdsCache() XdsCache {
 		cache.cds = newTypedXdsCache[uint64]()
 	} else {
 		cache.cds = disabledCache[uint64]{}
-	}
-
-	if features.EnableLDSCaching {
-		cache.lds = newTypedXdsCache[uint64]()
-	} else {
-		cache.lds = disabledCache[uint64]{}
 	}
 
 	if features.EnableRDSCaching {
@@ -116,7 +107,6 @@ func (x XdsCacheImpl) Run(stop <-chan struct{}) {
 			case <-ticker.C:
 				x.cds.Flush()
 				x.eds.Flush()
-				x.lds.Flush()
 				x.rds.Flush()
 				x.sds.Flush()
 			case <-stop:
@@ -138,9 +128,6 @@ func (x XdsCacheImpl) Add(entry XdsCacheEntry, pushRequest *PushRequest, value *
 	case EDSType:
 		key := k.(uint64)
 		x.eds.Add(key, entry, pushRequest, value)
-	case LDSType:
-		key := k.(uint64)
-		x.lds.Add(key, entry, pushRequest, value)
 	case SDSType:
 		key := k.(string)
 		x.sds.Add(key, entry, pushRequest, value)
@@ -165,9 +152,6 @@ func (x XdsCacheImpl) Get(entry XdsCacheEntry) *discovery.Resource {
 	case EDSType:
 		key := k.(uint64)
 		return x.eds.Get(key)
-	case LDSType:
-		key := k.(uint64)
-		return x.lds.Get(key)
 	case SDSType:
 		key := k.(string)
 		return x.sds.Get(key)
@@ -188,7 +172,6 @@ func (x XdsCacheImpl) Clear(s sets.Set[ConfigKey]) {
 	hasHTTPRoute := HasConfigsOfKind(s, kind.HTTPRoute)
 	hasSecret := HasConfigsOfKind(s, kind.Secret)
 	hasGateway := HasConfigsOfKind(s, kind.Gateway)
-	hasWasmPlugin := HasConfigsOfKind(s, kind.WasmPlugin)
 
 	if hasDestiantionRule || hasServiceEntry || hasEnvoyFilter {
 		x.cds.Clear(s)
@@ -206,15 +189,11 @@ func (x XdsCacheImpl) Clear(s sets.Set[ConfigKey]) {
 	if hasSecret {
 		x.sds.Clear(s)
 	}
-	if hasGateway || hasEnvoyFilter || hasWasmPlugin {
-		x.lds.Clear(s)
-	}
 }
 
 func (x XdsCacheImpl) ClearAll() {
 	x.cds.ClearAll()
 	x.eds.ClearAll()
-	x.lds.ClearAll()
 	x.rds.ClearAll()
 	x.sds.ClearAll()
 }
@@ -226,9 +205,6 @@ func (x XdsCacheImpl) Keys(t string) []any {
 		return convertToAnySlices(keys)
 	case EDSType:
 		keys := x.eds.Keys()
-		return convertToAnySlices(keys)
-	case LDSType:
-		keys := x.lds.Keys()
 		return convertToAnySlices(keys)
 	case SDSType:
 		keys := x.sds.Keys()
@@ -253,7 +229,6 @@ func (x XdsCacheImpl) Snapshot() []*discovery.Resource {
 	var out []*discovery.Resource
 	out = append(out, x.cds.Snapshot()...)
 	out = append(out, x.eds.Snapshot()...)
-	out = append(out, x.lds.Snapshot()...)
 	out = append(out, x.rds.Snapshot()...)
 	out = append(out, x.sds.Snapshot()...)
 	return out
