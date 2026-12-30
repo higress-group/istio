@@ -3714,3 +3714,20 @@ func TestInsecureSkipVerify(t *testing.T) {
 		})
 	}
 }
+
+func TestWaypointDNSClustersWithoutEndpoints(t *testing.T) {
+	for _, resolution := range []model.Resolution{model.DNSLB, model.DNSRoundRobinLB} {
+		mesh := testMesh()
+		cg := NewConfigGenTest(t, TestOptions{MeshConfig: mesh})
+		proxy := cg.SetupProxy(&model.Proxy{Type: model.Waypoint})
+		cb := NewClusterBuilder(proxy, &model.PushRequest{Push: cg.PushContext()}, nil)
+		svc := &model.Service{Hostname: "app.test", Resolution: resolution, Ports: model.PortList{{Name: "http", Port: 80, Protocol: protocol.HTTP}}, Attributes: model.ServiceAttributes{Name: "app", Namespace: "default"}}
+		valid := svc.DeepCopy()
+		valid.Hostname = "other.test"
+		valid.Resolution = model.ClientSideLB
+		result := cb.buildWaypointInboundVIP(proxy, map[host.Name]*model.Service{svc.Hostname: svc, valid.Hostname: valid}, mesh)
+		if len(result) != 1 || result[0] == nil || result[0].Name != "inbound-vip|80|http|other.test" {
+			t.Fatalf("expected only the non-DNS cluster, got %v", result)
+		}
+	}
+}

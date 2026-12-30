@@ -43,6 +43,7 @@ import (
 	"istio.io/istio/pkg/config/host"
 	"istio.io/istio/pkg/config/protocol"
 	"istio.io/istio/pkg/log"
+	"istio.io/istio/pkg/slices"
 	"istio.io/istio/pkg/spiffe"
 	"istio.io/istio/pkg/util/protomarshal"
 	"istio.io/istio/pkg/wellknown"
@@ -148,6 +149,10 @@ func (cb *ClusterBuilder) buildWaypointInboundVIPCluster(
 	}
 	localCluster := cb.buildCluster(clusterName, discoveryType, lbEndpoints,
 		model.TrafficDirectionInboundVIP, &port, svc, nil, subset)
+
+	if localCluster == nil {
+		return nil
+	}
 
 	// Ensure VIP cluster has services metadata for stats filter usage
 	im := getOrCreateIstioMetadata(localCluster.cluster)
@@ -309,7 +314,7 @@ func (cb *ClusterBuilder) buildWaypointInboundVIP(proxy *model.Proxy, svcs map[h
 			}
 		}
 	}
-	return clusters
+	return slices.FilterInPlace(clusters, func(c *cluster.Cluster) bool { return c != nil })
 }
 
 func (cb *ClusterBuilder) buildWaypointConnectOriginate(proxy *model.Proxy, push *model.PushContext) *cluster.Cluster {
