@@ -5,6 +5,15 @@ ARG BASE_DISTRIBUTION=debug
 ARG BASE_VERSION=latest
 ARG ISTIO_BASE_REGISTRY=gcr.io/istio-release
 
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS supercronic-builder
+ARG TARGETARCH
+ARG SUPERCRONIC_VERSION=v0.2.52
+ENV GOTOOLCHAIN=local
+RUN go mod download github.com/aptible/supercronic@${SUPERCRONIC_VERSION} \
+ && cd "$(go env GOMODCACHE)/github.com/aptible/supercronic@${SUPERCRONIC_VERSION}" \
+ && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
+    go build -mod=readonly -trimpath -ldflags="-s -w -X main.Version=${SUPERCRONIC_VERSION}" -o /supercronic .
+
 # The following section is used as base image if BASE_DISTRIBUTION=debug
 FROM ${ISTIO_BASE_REGISTRY}/base:${BASE_VERSION} AS debug
 
@@ -37,22 +46,16 @@ ENV ISTIO_META_ISTIO_PROXY_SHA=$proxy_version
 ARG TARGETARCH
 COPY ${TARGETARCH:-amd64}/pilot-agent /usr/local/bin/pilot-agent
 
-RUN apt-get update --allow-unauthenticated && \
-  apt-get install --no-install-recommends -y --allow-unauthenticated \
+RUN apt-get update -o APT::Update::Error-Mode=any && \
+  apt-get install --no-install-recommends -y \
   logrotate \
   cron \
-  && apt-get upgrade -y --allow-unauthenticated \
+  && apt-get upgrade -y \
   && apt-get clean
 
-# Latest releases available at https://github.com/aptible/supercronic/releases
-ENV SUPERCRONIC_URL=https://github.com/higress-group/proxy/releases/download/v2.2.0/supercronic-linux-${TARGETARCH:-amd64} \
-    SUPERCRONIC=supercronic-linux-${TARGETARCH:-amd64}
-
-RUN curl -fsSLO "$SUPERCRONIC_URL" \
- && chmod +x "$SUPERCRONIC" \
- && mv "$SUPERCRONIC" "/usr/local/bin/${SUPERCRONIC}" \
- && ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic
-
+ENV SUPERCRONIC=supercronic-linux-${TARGETARCH:-amd64}
+COPY --from=supercronic-builder /supercronic /usr/local/bin/${SUPERCRONIC}
+RUN ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic
 
 COPY higress-proxy-start.sh /usr/local/bin/higress-proxy-start.sh
 
