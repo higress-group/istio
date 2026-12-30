@@ -24,6 +24,7 @@ import (
 	"istio.io/istio/pilot/pkg/model"
 	"istio.io/istio/pilot/test/xds"
 	"istio.io/istio/pilot/test/xdstest"
+	alifeatures "istio.io/istio/pkg/ali/features"
 	"istio.io/istio/pkg/cluster"
 	"istio.io/istio/pkg/config/constants"
 	"istio.io/istio/pkg/config/mesh"
@@ -303,6 +304,8 @@ func TestSidecarListeners(t *testing.T) {
 }
 
 func TestEgressProxy(t *testing.T) {
+	// Routes reads the RDS references from the sidecar listener.
+	test.SetForTest(t, &alifeatures.EnableScopedRDS, false)
 	s := xds.NewFakeDiscoveryServer(t, xds.FakeOptions{
 		ConfigString: `
 # Add a random endpoint, otherwise there will be no routes to check
