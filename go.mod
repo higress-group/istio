@@ -116,7 +116,7 @@ require (
 	k8s.io/apiextensions-apiserver v0.36.1
 	k8s.io/apimachinery v0.36.1
 	k8s.io/apiserver v0.36.0
-	k8s.io/cli-runtime v0.33.3
+	k8s.io/cli-runtime v0.35.12
 	k8s.io/client-go v0.36.1
 	k8s.io/klog/v2 v2.140.0
 	k8s.io/kubectl v0.33.3
@@ -267,22 +267,22 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.0 // indirect
 )
 
-replace k8s.io/api => k8s.io/api v0.34.1
+replace k8s.io/api => k8s.io/api v0.35.12
 
-replace k8s.io/apimachinery => k8s.io/apimachinery v0.34.1
+replace k8s.io/apimachinery => k8s.io/apimachinery v0.35.12
 
-replace k8s.io/client-go => k8s.io/client-go v0.34.1
+replace k8s.io/client-go => k8s.io/client-go v0.35.12
 
-replace k8s.io/apiextensions-apiserver => k8s.io/apiextensions-apiserver v0.34.1
+replace k8s.io/apiextensions-apiserver => k8s.io/apiextensions-apiserver v0.35.12
 
-replace k8s.io/apiserver => k8s.io/apiserver v0.34.1
+replace k8s.io/apiserver => k8s.io/apiserver v0.35.12
 
-replace k8s.io/cli-runtime => k8s.io/cli-runtime v0.33.3
+replace k8s.io/cli-runtime => k8s.io/cli-runtime v0.35.12
 
-replace k8s.io/kubectl => k8s.io/kubectl v0.33.3
+replace k8s.io/kubectl => k8s.io/kubectl v0.35.12
 
 replace sigs.k8s.io/controller-runtime => sigs.k8s.io/controller-runtime v0.22.3
 
-replace k8s.io/component-base => k8s.io/component-base v0.34.1
+replace k8s.io/component-base => k8s.io/component-base v0.35.12
 
-replace k8s.io/component-helpers => k8s.io/component-helpers v0.33.3
+replace k8s.io/component-helpers => k8s.io/component-helpers v0.35.12
