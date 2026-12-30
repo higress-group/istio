@@ -42,6 +42,7 @@ import (
 	v3 "istio.io/istio/pilot/pkg/xds/v3"
 	"istio.io/istio/pilot/test/xds"
 	"istio.io/istio/pilot/test/xdstest"
+	alifeatures "istio.io/istio/pkg/ali/features"
 	"istio.io/istio/pkg/config"
 	"istio.io/istio/pkg/config/constants"
 	"istio.io/istio/pkg/config/host"
@@ -198,6 +199,8 @@ func BenchmarkRouteGeneration(b *testing.B) {
 }
 
 func TestRouteGeneration(t *testing.T) {
+	// This benchmark extracts ordinary RDS names from the listener, not SRDS scopes.
+	test.SetForTest(t, &alifeatures.EnableScopedRDS, false)
 	testBenchmark(t, v3.RouteType, testCases)
 }
 

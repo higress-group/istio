@@ -63,7 +63,7 @@ spec:
   labels:
     gateway.networking.k8s.io/gateway-name: waypoint
 `
-	waypointGateway = `apiVersion: gateway.networking.k8s.io/v1beta1
+	waypointGateway = `apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: waypoint
@@ -419,7 +419,7 @@ spec:
   labels:
     gateway.networking.k8s.io/gateway-name: waypoint`
 
-	waypointGateway := `apiVersion: gateway.networking.k8s.io/v1beta1
+	waypointGateway := `apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: waypoint
@@ -515,6 +515,8 @@ func TestIngressUseWaypoint(t *testing.T) {
 }
 
 func setupWaypointTest(t *testing.T, configs ...string) (*xds.FakeDiscoveryServer, *model.Proxy) {
+	test.SetForTest(t, &features.EnableAmbient, true)
+	test.SetForTest(t, &features.EnableAmbientWaypoints, true)
 	test.SetForTest(t, &features.EnableDualStack, true)
 	test.SetForTest(t, &features.EnableIngressWaypointRouting, true)
 	c := joinYaml(configs...)
