@@ -38,6 +38,7 @@ images:
   - /home/package/golang-filter_${TARGET_ARCH}.so
   targets:
   - ${TARGET_OUT_LINUX}/pilot-agent
+  - ${TARGET_OUT_LINUX}/supercronic
 - name: pilot
   dockerfile: pilot/docker/Dockerfile.pilot
   files:
