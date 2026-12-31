@@ -1590,3 +1590,27 @@ func TestDetectNativeSidecar(t *testing.T) {
 		})
 	}
 }
+
+func TestValuesWithKubernetesFields(t *testing.T) {
+	cfg, err := NewValuesConfig(`
+global:
+  proxy:
+    image: proxyv2
+pilot:
+  affinity:
+    nodeAffinity: {}
+  tolerations:
+  - key: dedicated
+    operator: Exists
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Struct().GetGlobal().GetProxy().GetImage() != "proxyv2" {
+		t.Fatal("missing proxy image")
+	}
+	pilot := cfg.Struct().GetPilot()
+	if pilot.GetAffinity().GetFields()["nodeAffinity"] == nil || len(pilot.GetTolerations()) != 1 || pilot.GetTolerations()[0].GetFields()["key"].GetStringValue() != "dedicated" {
+		t.Fatal("Kubernetes settings not preserved")
+	}
+}
