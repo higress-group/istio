@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	v1 "k8s.io/api/core/v1"
@@ -516,4 +517,11 @@ func makeErrors(estr []string) util.Errors {
 		errs = util.AppendErr(errs, fmt.Errorf("%s", s))
 	}
 	return errs
+}
+
+func TestInvalidPilotAffinity(t *testing.T) {
+	_, errs := validation.ParseAndValidateIstioOperator(values.Map{"spec": map[string]any{"values": map[string]any{"pilot": map[string]any{"affinity": map[string]any{"invalidField": true}}}}}, nil)
+	if !strings.Contains(fmt.Sprint(errs), "pilot.affinity") {
+		t.Fatalf("expected invalid pilot.affinity, got %v", errs)
+	}
 }

@@ -39,6 +39,7 @@ var caServerLog = log.RegisterScope("ca", "CA service debugging")
 // CAServer is a mock CA server.
 type CAServer struct {
 	pb.UnimplementedIstioCertificateServiceServer
+	ghc.UnimplementedHealthServer
 	URL            string
 	GRPCServer     *grpc.Server
 	Authenticators []security.Authenticator

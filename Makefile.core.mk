@@ -271,6 +271,16 @@ endef
 $(foreach bin,$(STANDARD_BINARIES),$(eval $(call build-linux,$(bin),$(STANDARD_TAGS))))
 $(foreach bin,$(LINUX_AGENT_BINARIES),$(eval $(call build-linux,$(bin),$(AGENT_TAGS))))
 
+# Build the scheduler alongside pilot-agent using the existing Go build environment.
+SUPERCRONIC_VERSION := v0.2.52
+.PHONY: $(TARGET_OUT_LINUX)/supercronic
+$(TARGET_OUT_LINUX)/supercronic:
+	export GOTOOLCHAIN=go1.27.5 GOWORK=off; \
+	$(GO) mod download github.com/aptible/supercronic@$(SUPERCRONIC_VERSION) && \
+	cd "$$($(GO) env GOMODCACHE)/github.com/aptible/supercronic@$(SUPERCRONIC_VERSION)" && \
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(TARGET_ARCH) $(GO) build -mod=readonly -trimpath \
+		-ldflags="-s -w -X main.Version=$(SUPERCRONIC_VERSION)" -o "$(abspath $@)" .
+
 # Create helper targets for each binary, like "pilot-discovery"
 # As an optimization, these still build everything
 $(foreach bin,$(BINARIES),$(shell basename $(bin))): build
